@@ -9,10 +9,13 @@ SOURCES = \
 	combase.c \
 	dcom.idl \
 	errorinfo.c \
+	gamewnf.c \
+	gaming_services.c \
 	hglobalstream.c \
 	irpcss.idl \
 	malloc.c \
 	marshal.c \
+	process_monitor.c \
 	roapi.c \
 	rpc.c \
 	string.c \

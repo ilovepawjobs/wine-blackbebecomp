@@ -53,6 +53,10 @@ struct apartment
     struct list usage_cookies; /* Used for refcount control with CoIncrementMTAUsage()/CoDecrementMTAUsage(). */
 };
 
+HRESULT gaming_services_get_class_object(REFCLSID clsid, REFIID iid, void **out);
+HRESULT gamewnf_create(REFIID iid, void **out);
+HRESULT process_monitor_create(REFIID iid, void **out);
+
 HRESULT open_key_for_clsid(REFCLSID clsid, const WCHAR *keyname, REGSAM access, HKEY *subkey);
 HRESULT open_appidkey_from_clsid(REFCLSID clsid, REGSAM access, HKEY *subkey);
 

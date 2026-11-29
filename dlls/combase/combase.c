@@ -1899,6 +1899,9 @@ static HRESULT com_get_class_object(REFCLSID rclsid, DWORD clscontext,
     /* Next try out of process */
     if (clscontext & CLSCTX_LOCAL_SERVER)
     {
+        hr = gaming_services_get_class_object(rclsid, riid, obj);
+        if (hr != CLASS_E_CLASSNOTAVAILABLE) return hr;
+
         hr = rpc_get_local_class_object(rclsid, riid, obj);
         if (SUCCEEDED(hr))
             return hr;
