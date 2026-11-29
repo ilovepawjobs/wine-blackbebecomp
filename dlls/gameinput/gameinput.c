@@ -706,8 +706,9 @@ HRESULT WINAPI GameInputCreate( IGameInput_v0 **out )
 {
     struct game_input *impl;
 
-    const char *sgi, *sd;
-    if ((!(sgi = getenv( "SteamGameId" )) || strcmp(sgi, "1771300") /* Kingdom Come Deliverance II */)) goto failed;
+    const char *sgi, *sd, *opt;
+    BOOL enabled = (opt = getenv( "WINE_GAMEINPUT" )) && !strcmp( opt, "1" );
+    if (!enabled && (!(sgi = getenv( "SteamGameId" )) || strcmp(sgi, "1771300") /* Kingdom Come Deliverance II */)) goto failed;
     if ((sd = getenv( "SteamDeck" )) && atoi( sd )) goto failed; /* not on Steam Deck */
 
     TRACE( "out %p\n", out );
