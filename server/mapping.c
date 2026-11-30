@@ -130,6 +130,7 @@ static struct list shared_map_list = LIST_INIT( shared_map_list );
 /* memory view mapped in client address space */
 struct memory_view
 {
+    struct rb_entry address_entry;
     struct list     entry;           /* entry in per-process view list */
     struct fd      *fd;              /* fd for mapped file */
     struct ranges  *committed;       /* list of committed ranges in this mapping */
@@ -429,13 +430,18 @@ static int create_temp_file( file_pos_t size )
     return fd;
 }
 
+static int compare_memory_view( const void *key, const struct rb_entry *entry )
+{
+    const struct memory_view *view = RB_ENTRY_VALUE( entry, const struct memory_view, address_entry );
+    client_ptr_t base = *(const client_ptr_t *)key;
+    return base < view->base ? -1 : base > view->base;
+}
+
 /* find a memory view from its base address */
 struct memory_view *find_mapped_view( struct process *process, client_ptr_t base )
 {
-    struct memory_view *view;
-
-    LIST_FOR_EACH_ENTRY( view, &process->views, struct memory_view, entry )
-        if (view->base == base) return view;
+    struct rb_entry *entry = rb_get( &process->mapped_views, &base );
+    if (entry) return RB_ENTRY_VALUE( entry, struct memory_view, address_entry );
 
     set_error( STATUS_NOT_MAPPED_VIEW );
     return NULL;
@@ -444,10 +450,14 @@ struct memory_view *find_mapped_view( struct process *process, client_ptr_t base
 /* find a memory view from any address inside it */
 static struct memory_view *find_mapped_addr( struct process *process, client_ptr_t addr )
 {
-    struct memory_view *view;
-
-    LIST_FOR_EACH_ENTRY( view, &process->views, struct memory_view, entry )
-        if (addr >= view->base && addr < view->base + view->size) return view;
+    struct rb_entry *entry = process->mapped_views.root;
+    while (entry)
+    {
+        struct memory_view *view = RB_ENTRY_VALUE( entry, struct memory_view, address_entry );
+        if (addr < view->base) entry = entry->left;
+        else if (addr - view->base >= view->size) entry = entry->right;
+        else return view;
+    }
 
     set_error( STATUS_NOT_MAPPED_VIEW );
     return NULL;
@@ -456,18 +466,19 @@ static struct memory_view *find_mapped_addr( struct process *process, client_ptr
 /* check if an address range is valid for creating a view */
 static int is_valid_view_addr( struct process *process, client_ptr_t addr, mem_size_t size )
 {
-    struct memory_view *view;
+    struct rb_entry *entry = process->mapped_views.root;
 
     if (!size) return 0;
     if (addr & host_page_mask) return 0;
     if (addr + size < addr) return 0;  /* overflow */
 
     /* check for overlapping view */
-    LIST_FOR_EACH_ENTRY( view, &process->views, struct memory_view, entry )
+    while (entry)
     {
-        if (view->base + view->size <= addr) continue;
-        if (view->base >= addr + size) continue;
-        return 0;
+        struct memory_view *view = RB_ENTRY_VALUE( entry, struct memory_view, address_entry );
+        if (addr + size <= view->base) entry = entry->left;
+        else if (addr >= view->base + view->size) entry = entry->right;
+        else return 0;
     }
     return 1;
 }
@@ -492,6 +503,9 @@ static int add_process_view( struct thread *thread, struct memory_view *view )
     struct process *process = thread->process;
     struct unicode_str name;
 
+    process->mapped_views.compare = compare_memory_view;
+    rb_put( &process->mapped_views, &view->base, &view->address_entry );
+
     if (view->flags & SEC_IMAGE)
     {
         if (is_process_init_done( process ))
@@ -514,8 +528,9 @@ static int add_process_view( struct thread *thread, struct memory_view *view )
     return 0;
 }
 
-static void free_memory_view( struct memory_view *view )
+static void free_memory_view( struct process *process, struct memory_view *view )
 {
+    rb_remove( &process->mapped_views, &view->address_entry );
     if (view->fd) release_object( view->fd );
     if (view->committed) release_object( view->committed );
     if (view->shared) release_object( view->shared );
@@ -529,7 +544,7 @@ void free_mapped_views( struct process *process )
     struct list *ptr;
 
     while ((ptr = list_head( &process->views )))
-        free_memory_view( LIST_ENTRY( ptr, struct memory_view, entry ));
+        free_memory_view( process, LIST_ENTRY( ptr, struct memory_view, entry ));
 }
 
 /* find the shared PE mapping for a given mapping */
@@ -1766,7 +1781,7 @@ DECL_HANDLER(unmap_view)
 
     if (!view) return;
     generate_dll_event( current, DbgUnloadDllStateChange, view );
-    free_memory_view( view );
+    free_memory_view( current->process, view );
 }
 
 /* get information about a mapped image view */
